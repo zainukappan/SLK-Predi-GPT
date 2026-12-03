@@ -409,11 +409,11 @@ export function PublicSportsHub({data}:{data:Row}) {
     <footer className="slk-public-footer"><div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}><img src="/sbk-logo.png" alt="SBK"/><OnlineCounter /></div><p>Soccer Blues of Keralam · Fans predict. Football unites.</p><Link href="/">{t.login}<ChevronRight/></Link></footer>
   </div>;
 }
-function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fixture?:Row;empty:string;lang:"en"|"ml";result?:boolean;action:string}) { const t=copy[lang]; return <article className={`slk-match-feature ${result?"result":"upcoming"}`}><div className="slk-card-head"><strong>{title}</strong><span className={result?"result":"upcoming"}>{result?"FULL TIME":"UPCOMING"}</span></div>{fixture?<><strong className="match-number-label">{t.match} {fixture.match_number}</strong><div className="slk-versus"><div><Badge src={fixture.home_badge} label={name(fixture,"home",lang)}/><b>{name(fixture,"home",lang)}</b></div><strong>{result?`${fixture.home_goals} – ${fixture.away_goals}`:"VS"}</strong><div><Badge src={fixture.away_badge} label={name(fixture,"away",lang)}/><b>{name(fixture,"away",lang)}</b></div></div><div className="slk-match-footer"><div className="slk-match-meta"><span><CalendarDays/>{ist(fixture.kickoff,lang)}</span>{name(fixture,"venue",lang)!=="—"&&<span><MapPin/>{name(fixture,"venue",lang)}</span>}</div>{!result&&<Link href="/" className="slk-predict-cta">{t.predictScore}<ChevronRight/></Link>}</div></>:<p className="slk-empty">{empty}</p>}</article>; }
+function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fixture?:Row;empty:string;lang:"en"|"ml";result?:boolean;action:string}) { const t=copy[lang]; const hasEt = result && fixture && fixture.extra_time_home_goals != null && fixture.extra_time_away_goals != null; const etHome = hasEt ? Number(fixture.home_goals) + Number(fixture.extra_time_home_goals) : null; const etAway = hasEt ? Number(fixture.away_goals) + Number(fixture.extra_time_away_goals) : null; return <article className={`slk-match-feature ${result?"result":"upcoming"}`}><div className="slk-card-head"><strong>{title}</strong><span className={result?"result":"upcoming"}>{result?"FULL TIME":"UPCOMING"}</span></div>{fixture?<><strong className="match-number-label">{t.match} {fixture.match_number}</strong><div className="slk-versus"><div><Badge src={fixture.home_badge} label={name(fixture,"home",lang)}/><b>{name(fixture,"home",lang)}</b></div><div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}><strong>{result?`${fixture.home_goals} – ${fixture.away_goals}`:"VS"}</strong>{hasEt&&<small style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", marginTop: "2px" }}>AET {etHome} – {etAway}</small>}{result&&fixture.shootout_winner&&<small style={{ fontSize: "11px", fontWeight: 700, color: "var(--muted)", marginTop: "2px" }}>{t.shootoutWon}: {name(fixture, fixture.shootout_winner, lang)}</small>}</div><div><Badge src={fixture.away_badge} label={name(fixture,"away",lang)}/><b>{name(fixture,"away",lang)}</b></div></div><div className="slk-match-footer"><div className="slk-match-meta"><span><CalendarDays/>{ist(fixture.kickoff,lang)}</span>{name(fixture,"venue",lang)!=="—"&&<span><MapPin/>{name(fixture,"venue",lang)}</span>}</div>{!result&&<Link href="/" className="slk-predict-cta">{t.predictScore}<ChevronRight/></Link>}</div></>:<p className="slk-empty">{empty}</p>}</article>; }
   function Standings({rows,fixtures,t,lang}:{rows:Row[];fixtures:Row[];t:any;lang:"en"|"ml"}) {
     const [showScenarios, setShowScenarios] = useState(false);
     const qualMap = useMemo(() => computeQualificationStatus(rows, fixtures), [rows, fixtures]);
-    const form=(teamId:string)=>fixtures.filter(f=>f.status==="finalized"&&(f.home_id===teamId||f.away_id===teamId)).sort((a,b)=>+toDate(b.kickoff)-+toDate(a.kickoff)).slice(0,10).map(f=>{const home=f.home_id===teamId,forGoals=Number(home?f.home_goals:f.away_goals),against=Number(home?f.away_goals:f.home_goals),code=forGoals>against?"W":forGoals<against?"L":f.shootout_winner===(home?"home":"away")?"PW":"PL";const opponent=home?name(f,"away",lang):name(f,"home",lang);return {id:String(f.id),home_goals:f.home_goals,away_goals:f.away_goals,code,opponent};});
+    const form=(teamId:string)=>fixtures.filter(f=>f.status==="finalized"&&!f.knockout&&(!f.match_number||Number(f.match_number)<=30)&&(f.home_id===teamId||f.away_id===teamId)).sort((a,b)=>+toDate(b.kickoff)-+toDate(a.kickoff)).slice(0,10).map(f=>{const home=f.home_id===teamId,forGoals=Number(home?f.home_goals:f.away_goals),against=Number(home?f.away_goals:f.home_goals),code=forGoals>against?"W":forGoals<against?"L":f.shootout_winner===(home?"home":"away")?"PW":"PL";const opponent=home?name(f,"away",lang):name(f,"home",lang);return {id:String(f.id),home_goals:f.home_goals,away_goals:f.away_goals,code,opponent};});
     return (
       <div className="slk-standings-container">
         <div className="slk-public-table">
@@ -641,8 +641,12 @@ function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fix
     if (leg2 && leg2.status === "finalized") {
       hasScores = true;
       const higherIsHome = leg2.home_id === teamHigher.team_id;
-      const hGoals = Number(higherIsHome ? leg2.home_goals : leg2.away_goals);
-      const lGoals = Number(higherIsHome ? leg2.away_goals : leg2.home_goals);
+      const hGoals =
+        Number(higherIsHome ? leg2.home_goals : leg2.away_goals) +
+        Number(higherIsHome ? (leg2.extra_time_home_goals ?? 0) : (leg2.extra_time_away_goals ?? 0));
+      const lGoals =
+        Number(higherIsHome ? leg2.away_goals : leg2.home_goals) +
+        Number(higherIsHome ? (leg2.extra_time_away_goals ?? 0) : (leg2.extra_time_home_goals ?? 0));
       tHigherL2 = String(hGoals);
       tLowerL2 = String(lGoals);
       totalHigher += hGoals;
@@ -654,12 +658,22 @@ function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fix
       tLowerAgg = String(totalLower);
       if (totalHigher > totalLower) higherLeads = true;
       else if (totalLower > totalHigher) lowerLeads = true;
+      else if (leg2?.shootout_winner) {
+        const higherIsHome = leg2.home_id === teamHigher.team_id;
+        if ((higherIsHome && leg2.shootout_winner === "home") || (!higherIsHome && leg2.shootout_winner === "away")) {
+          higherLeads = true;
+        } else {
+          lowerLeads = true;
+        }
+      }
     }
 
     let statusText = t?.sf1FootUpcoming || "🏟️ Leg 1: TBD · Leg 2: TBD";
     if (leg1 && leg2) {
       if (leg1.status === "finalized" && leg2.status === "finalized") {
-        statusText = `Aggregate: ${totalHigher} – ${totalLower}`;
+        const hasEt = leg2.extra_time_home_goals != null;
+        const penTag = leg2.shootout_winner ? " (Pens)" : hasEt ? " (AET)" : "";
+        statusText = `Aggregate: ${totalHigher} – ${totalLower}${penTag}`;
       } else if (leg1.status === "finalized") {
         statusText = `Leg 1: ${tHigherL1}–${tLowerL1} · Leg 2: Upcoming`;
       }
@@ -729,8 +743,8 @@ function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fix
 
     const championTeam = useMemo(() => {
       if (!finalFixture || finalFixture.status !== "finalized") return null;
-      const hGoals = Number(finalFixture.home_goals ?? 0);
-      const aGoals = Number(finalFixture.away_goals ?? 0);
+      const hGoals = Number(finalFixture.home_goals ?? 0) + Number(finalFixture.extra_time_home_goals ?? 0);
+      const aGoals = Number(finalFixture.away_goals ?? 0) + Number(finalFixture.extra_time_away_goals ?? 0);
       if (hGoals > aGoals) return rows.find((r) => r.team_id === finalFixture.home_id) || null;
       if (aGoals > hGoals) return rows.find((r) => r.team_id === finalFixture.away_id) || null;
       if (finalFixture.shootout_winner === "home") return rows.find((r) => r.team_id === finalFixture.home_id) || null;
@@ -942,8 +956,8 @@ function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fix
                   <span className="slk-final-score-ph">
                     {finalFixture && finalFixture.status === "finalized"
                       ? (finalFixture.home_id === (sf1Winner?.team_id ?? team1?.team_id)
-                          ? finalFixture.home_goals
-                          : finalFixture.away_goals) ?? "—"
+                          ? Number(finalFixture.home_goals ?? 0) + Number(finalFixture.extra_time_home_goals ?? 0)
+                          : Number(finalFixture.away_goals ?? 0) + Number(finalFixture.extra_time_away_goals ?? 0))
                       : "—"}
                   </span>
                 </div>
@@ -968,8 +982,8 @@ function MatchFeature({title,fixture,empty,lang,result,action}:{title:string;fix
                   <span className="slk-final-score-ph">
                     {finalFixture && finalFixture.status === "finalized"
                       ? (finalFixture.home_id === (sf2Winner?.team_id ?? team2?.team_id)
-                          ? finalFixture.home_goals
-                          : finalFixture.away_goals) ?? "—"
+                          ? Number(finalFixture.home_goals ?? 0) + Number(finalFixture.extra_time_home_goals ?? 0)
+                          : Number(finalFixture.away_goals ?? 0) + Number(finalFixture.extra_time_away_goals ?? 0))
                       : "—"}
                   </span>
                 </div>
@@ -1124,4 +1138,4 @@ function PlayerStats({rows,metric,includeShootout=false,t,lang}:{rows:Row[];metr
     </div>
   ) : <p className="slk-empty">{t.noStats}</p>;
 }
-function ResultCard({fixture,events,kicks,lang,t}:{fixture:Row;events:Row[];kicks:Row[];lang:"en"|"ml";t:any}) { const shootoutTeam=fixture.shootout_winner?name(fixture,fixture.shootout_winner,lang):null; return <article className="slk-result-card"><small><b className="match-number-label">{t.match} {fixture.match_number}</b> · {name(fixture,"round",lang)} · {ist(fixture.kickoff,lang)}</small><div className="slk-result-score"><Badge src={fixture.home_badge} label={name(fixture,"home",lang)}/><strong>{fixture.home_goals} – {fixture.away_goals}</strong><Badge src={fixture.away_badge} label={name(fixture,"away",lang)}/></div>{shootoutTeam&&<p className="slk-shootout-result">{t.shootoutWon}: <b>{shootoutTeam}</b></p>}{events.length>0&&<details><summary>{t.events}</summary>{events.map(e=><p key={e.id}><b>{e.minute}{e.added_time?`+${e.added_time}`:""}′</b> {name(e,"scorer",lang)}{e.assist_en?` · ${name(e,"assist",lang)}`:""}</p>)}</details>}{kicks.length>0&&<details><summary>{t.shootoutKicks}</summary>{kicks.map(k=><p key={k.id} className={k.scored?"shootout-scored":"shootout-missed"}><b>{k.scored?"✓":"×"}</b> {name(k,"player",lang)} · {k.scored?t.scored:t.missed}</p>)}</details>}</article>; }
+function ResultCard({fixture,events,kicks,lang,t}:{fixture:Row;events:Row[];kicks:Row[];lang:"en"|"ml";t:any}) { const shootoutTeam=fixture.shootout_winner?name(fixture,fixture.shootout_winner,lang):null; const hasEt=fixture.extra_time_home_goals!=null&&fixture.extra_time_away_goals!=null; const etHome=hasEt?Number(fixture.home_goals)+Number(fixture.extra_time_home_goals):null; const etAway=hasEt?Number(fixture.away_goals)+Number(fixture.extra_time_away_goals):null; return <article className="slk-result-card"><small><b className="match-number-label">{t.match} {fixture.match_number}</b> · {name(fixture,"round",lang)} · {ist(fixture.kickoff,lang)}</small><div className="slk-result-score"><Badge src={fixture.home_badge} label={name(fixture,"home",lang)}/><strong>{fixture.home_goals} – {fixture.away_goals}</strong><Badge src={fixture.away_badge} label={name(fixture,"away",lang)}/></div>{hasEt&&<p className="slk-shootout-result">AET: <b>{etHome} – {etAway}</b></p>}{shootoutTeam&&<p className="slk-shootout-result">{t.shootoutWon}: <b>{shootoutTeam}</b></p>}{events.length>0&&<details><summary>{t.events}</summary>{events.map(e=><p key={e.id}><b>{e.minute}{e.added_time?`+${e.added_time}`:""}′</b> {name(e,"scorer",lang)}{e.assist_en?` · ${name(e,"assist",lang)}`:""}</p>)}</details>}{kicks.length>0&&<details><summary>{t.shootoutKicks}</summary>{kicks.map(k=><p key={k.id} className={k.scored?"shootout-scored":"shootout-missed"}><b>{k.scored?"✓":"×"}</b> {name(k,"player",lang)} · {k.scored?t.scored:t.missed}</p>)}</details>}</article>; }

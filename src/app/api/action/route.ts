@@ -182,6 +182,10 @@ export async function POST(request: NextRequest) {
       "invalid_shootout_kick",
       "shootout_kicks_required",
       "shootout_kick_mismatch",
+      "extra_time_not_allowed",
+      "extra_time_required",
+      "extra_time_mismatch",
+      "leg1_not_finalized",
     ];
     const error = safe.find((s) => message.includes(s)) ?? "invalid";
     return NextResponse.json(

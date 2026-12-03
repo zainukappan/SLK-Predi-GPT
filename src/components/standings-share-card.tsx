@@ -58,7 +58,7 @@ export function StandingsShareCard({
 
   const form = (teamId: string) =>
     fixtures
-      .filter((f) => f.status === "finalized" && (f.home_id === teamId || f.away_id === teamId))
+      .filter((f) => f.status === "finalized" && !f.knockout && (!f.match_number || Number(f.match_number) <= 30) && (f.home_id === teamId || f.away_id === teamId))
       .sort((a, b) => +new Date(b.kickoff) - +new Date(a.kickoff))
       .slice(0, 10)
       .map((f) => {

@@ -518,3 +518,91 @@ test("only admins can list fixture predictors before the deadline", async () => 
     /forbidden/,
   );
 });
+
+test("knockout matches stay excluded from locked league table and enforce SF Leg 1, Leg 2 aggregate, and Final rules", async () => {
+  const semiRound = randomUUID(), finalRound = randomUUID();
+  const t1 = randomUUID(), t2 = randomUUID();
+  await db.query(
+    "INSERT INTO sbk.teams(id,name_en,short_name) VALUES($1,'KO Alpha','KOA'),($2,'KO Beta','KOB')",
+    [t1, t2],
+  );
+  await db.query(
+    "INSERT INTO sbk.rounds(id,name_en,name_ml,sort_order,stage_en,stage_ml) VALUES($1,'Semi-Finals','സെമി ഫൈനലുകൾ',50,'Semi-Final','സെമി ഫൈനൽ'),($2,'Grand Final','ഗ്രാൻഡ് ഫൈനൽ',51,'Final','ഫൈനൽ')",
+    [semiRound, finalRound],
+  );
+
+  const tableBefore = (await as(null, (tx) =>
+    tx.query("SELECT team_id,played,points FROM sbk.public_points_table() WHERE team_id=ANY($1::uuid[])", [[t1, t2]])
+  )) as any;
+  assert.equal(Number(tableBefore.rows.find((r: any) => r.team_id === t1).played), 0);
+
+  // SF Leg 1: Draw without shootout must succeed!
+  const leg1 = (await db.query<{ id: string }>(
+    "INSERT INTO sbk.fixtures(round_id,home_id,away_id,kickoff,knockout,status,schedule_note_en,schedule_note_ml,match_number) VALUES($1,$2,$3,clock_timestamp()-interval '4 hours',true,'awaiting_result','Semi-Final 1 · Leg 1','സെമി 1 · ലെഗ് 1',(SELECT coalesce(max(match_number),0)+1 FROM sbk.fixtures WHERE NOT demo)) RETURNING id",
+    [semiRound, t1, t2],
+  )).rows[0].id;
+  await as(admin, (tx) => tx.query(
+    "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,winner,first_goal,shootout_winner,updated_by,reason) VALUES($1,0,0,'draw','nobody',null,$2,'')",
+    [leg1, admin],
+  ));
+
+  // Verify league table remained locked at 0 played / 0 pts
+  const tableAfterLeg1 = (await as(null, (tx) =>
+    tx.query("SELECT team_id,played,points FROM sbk.public_points_table() WHERE team_id=ANY($1::uuid[])", [[t1, t2]])
+  )) as any;
+  assert.equal(Number(tableAfterLeg1.rows.find((r: any) => r.team_id === t1).played), 0);
+  assert.equal(Number(tableAfterLeg1.rows.find((r: any) => r.team_id === t1).points), 0);
+
+  // Update Leg 1 to 1-0 (t1 leads 1-0 on aggregate) to test Leg 2 aggregate scenarios
+  await as(admin, (tx) => tx.query(
+    "UPDATE sbk.results SET home_goals=1,away_goals=0,winner='home',first_goal='home',reason='Leg 1 goal correction' WHERE fixture_id=$1",
+    [leg1],
+  ));
+
+  // SF Leg 2: t2 (home) vs t1 (away). If Leg 2 ends 0-1 (so t2 wins 0-1? Wait: t2 home 1 - t1 away 0 => Aggregate 1-1 -> ET required!)
+  const leg2 = (await db.query<{ id: string }>(
+    "INSERT INTO sbk.fixtures(round_id,home_id,away_id,kickoff,knockout,status,schedule_note_en,schedule_note_ml,match_number) VALUES($1,$2,$3,clock_timestamp()-interval '1 hour',true,'awaiting_result','Semi-Final 1 · Leg 2','സെമി 1 · ലെഗ് 2',(SELECT coalesce(max(match_number),0)+1 FROM sbk.fixtures WHERE NOT demo)) RETURNING id",
+    [semiRound, t2, t1],
+  )).rows[0].id;
+
+  // Trying 1-0 without extra time must reject with extra_time_required because aggregate is 1-1!
+  await assert.rejects(
+    as(admin, (tx) => tx.query(
+      "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,winner,first_goal,shootout_winner,updated_by,reason) VALUES($1,1,0,'home','home',null,$2,'')",
+      [leg2, admin],
+    )),
+    /extra_time_required/,
+  );
+
+  // If Leg 2 90m is 1-0, and ET is 0-0 without shootout_winner -> must reject shootout_winner_mismatch!
+  await assert.rejects(
+    as(admin, (tx) => tx.query(
+      "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,extra_time_home_goals,extra_time_away_goals,winner,first_goal,shootout_winner,updated_by,reason) VALUES($1,1,0,0,0,'home','home',null,$2,'')",
+      [leg2, admin],
+    )),
+    /shootout_winner_mismatch/,
+  );
+
+  // If Leg 2 90m is 1-0, and ET is 1-0 (Agg 2-1 for t2) -> succeeds WITHOUT shootout!
+  await as(admin, (tx) => tx.query(
+    "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,extra_time_home_goals,extra_time_away_goals,winner,first_goal,shootout_winner,updated_by,reason) VALUES($1,1,0,1,0,'home','home',null,$2,'')",
+    [leg2, admin],
+  ));
+
+  // Grand Final: 90m draw requires ET; ET draw requires shootout
+  const finalFix = (await db.query<{ id: string }>(
+    "INSERT INTO sbk.fixtures(round_id,home_id,away_id,kickoff,knockout,status,schedule_note_en,schedule_note_ml,match_number) VALUES($1,$2,$3,clock_timestamp()-interval '1 hour',true,'awaiting_result','Grand Final · Single Match','ഗ്രാൻഡ് ഫൈനൽ',(SELECT coalesce(max(match_number),0)+1 FROM sbk.fixtures WHERE NOT demo)) RETURNING id",
+    [finalRound, t2, t1],
+  )).rows[0].id;
+  await as(admin, (tx) => tx.query(
+    "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,extra_time_home_goals,extra_time_away_goals,winner,first_goal,shootout_winner,updated_by,reason) VALUES($1,1,1,0,0,'draw','home','home',$2,'')",
+    [finalFix, admin],
+  ));
+
+  const pub = (await as(null, (tx) =>
+    tx.query("SELECT knockout,extra_time_home_goals,extra_time_away_goals,shootout_winner FROM sbk.public_fixtures() WHERE id=$1", [finalFix])
+  )) as any;
+  assert.equal(pub.rows[0].knockout, true);
+  assert.equal(pub.rows[0].extra_time_home_goals, 0);
+  assert.equal(pub.rows[0].shootout_winner, "home");
+});

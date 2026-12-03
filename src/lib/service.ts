@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { transaction, type DB, type Row } from "./db";
+import { resolveMatchStage, evaluateTiebreakerRequirements } from "./domain";
 const uuid = z.string().uuid(),
   name = z.string().trim().min(2).max(100),
   text = z.string().trim().max(10000),
@@ -109,6 +110,8 @@ export const schemas = {
     fixture_id: uuid,
     home_goals: goals,
     away_goals: goals,
+    extra_time_home_goals: goals.nullable().default(null),
+    extra_time_away_goals: goals.nullable().default(null),
     winner: z.enum(["home", "draw", "away"]),
     first_goal: z.enum(["home", "away", "nobody"]),
     shootout_winner: z.enum(["home", "away"]).nullable().default(null),
@@ -148,7 +151,7 @@ export const schemas = {
   }),
   syncKnockouts: z.object({ force: z.boolean().optional() }).default({}),
 };
-export const fixtureSelect = `SELECT f.*,h.name_en home_en,h.name_ml home_ml,h.short_name home_short,h.badge home_badge,a.name_en away_en,a.name_ml away_ml,a.short_name away_short,a.badge away_badge,o.name_en round_en,o.name_ml round_ml,p.home_goals predicted_home,p.away_goals predicted_away,p.predicted_winner,p.first_goal predicted_first_goal,p.updated_at saved_at,r.home_goals result_home,r.away_goals result_away,r.winner result_winner,r.first_goal result_first_goal,r.shootout_winner result_shootout_winner,r.updated_at result_at,sbk.fixture_prediction_count(f.id) prediction_count,CASE WHEN f.status='finalized' THEN sbk.prediction_points(p.home_goals,p.away_goals,p.predicted_winner,p.first_goal,r.home_goals,r.away_goals,r.winner,r.first_goal) ELSE NULL END points FROM sbk.fixtures f JOIN sbk.teams h ON h.id=f.home_id JOIN sbk.teams a ON a.id=f.away_id JOIN sbk.rounds o ON o.id=f.round_id LEFT JOIN sbk.predictions p ON p.fixture_id=f.id AND p.member_id=sbk.uid() LEFT JOIN sbk.results r ON r.fixture_id=f.id`;
+export const fixtureSelect = `SELECT f.*,h.name_en home_en,h.name_ml home_ml,h.short_name home_short,h.badge home_badge,a.name_en away_en,a.name_ml away_ml,a.short_name away_short,a.badge away_badge,o.name_en round_en,o.name_ml round_ml,o.stage_en,o.stage_ml,p.home_goals predicted_home,p.away_goals predicted_away,p.predicted_winner,p.first_goal predicted_first_goal,p.updated_at saved_at,r.home_goals result_home,r.away_goals result_away,r.extra_time_home_goals result_et_home,r.extra_time_away_goals result_et_away,r.winner result_winner,r.first_goal result_first_goal,r.shootout_winner result_shootout_winner,r.updated_at result_at,sbk.fixture_prediction_count(f.id) prediction_count,CASE WHEN f.status='finalized' THEN sbk.prediction_points(p.home_goals,p.away_goals,p.predicted_winner,p.first_goal,r.home_goals,r.away_goals,r.winner,r.first_goal) ELSE NULL END points FROM sbk.fixtures f JOIN sbk.teams h ON h.id=f.home_id JOIN sbk.teams a ON a.id=f.away_id JOIN sbk.rounds o ON o.id=f.round_id LEFT JOIN sbk.predictions p ON p.fixture_id=f.id AND p.member_id=sbk.uid() LEFT JOIN sbk.results r ON r.fixture_id=f.id`;
 export async function loadPublicSportsData() {
   return transaction(null, async (db) => ({
     fixtures: (await db.query("SELECT * FROM sbk.public_fixtures()")).rows,
@@ -578,9 +581,10 @@ export async function mutate(
         value.first_goal,
       );
       const dataFixture = (
-        await db.query("SELECT id,home_id,away_id FROM sbk.fixtures WHERE id=$1 FOR UPDATE", [
-          value.fixture_id,
-        ])
+        await db.query(
+          "SELECT f.id,f.home_id,f.away_id,f.knockout,f.match_number,f.kickoff,f.schedule_note_en,o.name_en round_en,o.stage_en FROM sbk.fixtures f JOIN sbk.rounds o ON o.id=f.round_id WHERE f.id=$1 FOR UPDATE OF f",
+          [value.fixture_id],
+        )
       ).rows[0];
       if (!dataFixture) throw new Error("invalid");
       const current = (
@@ -591,15 +595,44 @@ export async function mutate(
       ).rows[0];
       const stamp = current ? new Date(current.updated_at).toISOString() : null;
       if (stamp !== value.expected_updated_at) throw new Error("stale_result");
-      const homeEvents = value.goal_events.filter((event: Row) => event.team_id === (
-        dataFixture.home_id
-      )).length;
+
+      const relatedFixtures = dataFixture.knockout
+        ? (
+            await db.query(
+              "SELECT f.id,f.knockout,f.status,f.kickoff,f.home_id,f.away_id,r.home_goals,r.away_goals FROM sbk.fixtures f LEFT JOIN sbk.results r ON r.fixture_id=f.id WHERE f.knockout=true AND f.status<>'cancelled' AND ((f.home_id=$1 AND f.away_id=$2) OR (f.home_id=$2 AND f.away_id=$1))",
+              [dataFixture.home_id, dataFixture.away_id],
+            )
+          ).rows
+        : [];
+      const ctx = resolveMatchStage(dataFixture, relatedFixtures);
+      if (ctx.stage === "sf_leg2" && !ctx.leg1Finalized) {
+        throw new Error("leg1_not_finalized");
+      }
+      const hasEtHome = value.extra_time_home_goals !== null && value.extra_time_home_goals !== undefined;
+      const hasEtAway = value.extra_time_away_goals !== null && value.extra_time_away_goals !== undefined;
+      if (hasEtHome !== hasEtAway) throw new Error("extra_time_mismatch");
+      const req = evaluateTiebreakerRequirements(
+        ctx,
+        value.home_goals,
+        value.away_goals,
+        value.extra_time_home_goals,
+        value.extra_time_away_goals,
+      );
+      if (!req.needsExtraTime && hasEtHome) throw new Error("extra_time_not_allowed");
+      if (req.needsExtraTime && !hasEtHome) throw new Error("extra_time_required");
+
+      const etHome = req.needsExtraTime ? value.extra_time_home_goals! : null;
+      const etAway = req.needsExtraTime ? value.extra_time_away_goals! : null;
+
+      const homeEvents = value.goal_events.filter((event: Row) => event.team_id === dataFixture.home_id).length;
       const awayEvents = value.goal_events.filter((event: Row) => event.team_id === dataFixture.away_id).length;
-      if (homeEvents !== value.home_goals || awayEvents !== value.away_goals)
+      if (homeEvents !== value.home_goals + (etHome ?? 0) || awayEvents !== value.away_goals + (etAway ?? 0))
         throw new Error("goal_event_count_mismatch");
-      if (value.home_goals !== value.away_goals && value.shootout_kicks.length)
+
+      if (!req.needsShootout && (value.shootout_winner !== null || value.shootout_kicks.length))
         throw new Error("shootout_kick_mismatch");
-      if (value.home_goals === value.away_goals) {
+      if (req.needsShootout) {
+        if (!value.shootout_winner) throw new Error("shootout_winner_mismatch");
         const homeShootoutGoals = value.shootout_kicks.filter((kick: Row) => kick.team_id === dataFixture.home_id && kick.scored).length;
         const awayShootoutGoals = value.shootout_kicks.filter((kick: Row) => kick.team_id === dataFixture.away_id && kick.scored).length;
         if (!value.shootout_kicks.length) throw new Error("shootout_kicks_required");
@@ -609,14 +642,16 @@ export async function mutate(
       }
       const result = (
         await db.query(
-          "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,winner,first_goal,shootout_winner,reason,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(fixture_id) DO UPDATE SET home_goals=EXCLUDED.home_goals,away_goals=EXCLUDED.away_goals,winner=EXCLUDED.winner,first_goal=EXCLUDED.first_goal,shootout_winner=EXCLUDED.shootout_winner,reason=EXCLUDED.reason,updated_by=EXCLUDED.updated_by RETURNING *",
+          "INSERT INTO sbk.results(fixture_id,home_goals,away_goals,extra_time_home_goals,extra_time_away_goals,winner,first_goal,shootout_winner,reason,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(fixture_id) DO UPDATE SET home_goals=EXCLUDED.home_goals,away_goals=EXCLUDED.away_goals,extra_time_home_goals=EXCLUDED.extra_time_home_goals,extra_time_away_goals=EXCLUDED.extra_time_away_goals,winner=EXCLUDED.winner,first_goal=EXCLUDED.first_goal,shootout_winner=EXCLUDED.shootout_winner,reason=EXCLUDED.reason,updated_by=EXCLUDED.updated_by RETURNING *",
           [
             value.fixture_id,
             value.home_goals,
             value.away_goals,
+            etHome,
+            etAway,
             value.winner,
             value.first_goal,
-            value.shootout_winner,
+            req.needsShootout ? value.shootout_winner : null,
             value.reason,
             id,
           ],

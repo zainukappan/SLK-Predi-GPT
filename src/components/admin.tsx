@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { useLanguage, action, ErrorMessage } from "./provider";
 import { PageTitle, Pagination, localized } from "./dashboard";
-import { ist } from "@/lib/domain";
+import { ist, resolveMatchStage, evaluateTiebreakerRequirements } from "@/lib/domain";
 import { useDialog } from "./use-dialog";
 import type { Key } from "@/lib/i18n";
 import type { Row } from "@/lib/db";
@@ -287,6 +287,8 @@ function Results({ data }: { data: Row }) {
   const [selected, setSelected] = useState(""),
     [home, setHome] = useState(0),
     [away, setAway] = useState(0),
+    [etHome, setEtHome] = useState(0),
+    [etAway, setEtAway] = useState(0),
     [winner, setWinner] = useState(""),
     [firstGoal, setFirstGoal] = useState(""),
     [shootoutWinner, setShootoutWinner] = useState(""),
@@ -298,6 +300,8 @@ function Results({ data }: { data: Row }) {
     [busy, setBusy] = useState(false),
     [done, setDone] = useState(false);
   const fixture = data.fixtures.find((f: Row) => f.id === selected);
+  const matchCtx = fixture ? resolveMatchStage(fixture, data.fixtures) : null;
+  const tieReq = matchCtx ? evaluateTiebreakerRequirements(matchCtx, home, away, etHome, etAway) : null;
   const fitEvents = (nextHome:number,nextAway:number,f:Row,existing:Row[]) => {
     const fit = (teamId:string,count:number) => {
       const current=existing.filter((event)=>event.team_id===teamId).slice(0,count);
@@ -305,6 +309,20 @@ function Results({ data }: { data: Row }) {
       return current;
     };
     setGoalEvents([...fit(f.home_id,nextHome),...fit(f.away_id,nextAway)]);
+  };
+  const syncTotals = (nextHome: number, nextAway: number, nextEtHome: number, nextEtAway: number) => {
+    if (!fixture || !matchCtx) return;
+    const nextReq = evaluateTiebreakerRequirements(matchCtx, nextHome, nextAway, nextEtHome, nextEtAway);
+    if (!nextReq.needsShootout) {
+      setShootoutWinner("");
+      setShootoutKicks([]);
+    }
+    fitEvents(
+      nextHome + (nextReq.needsExtraTime ? nextEtHome : 0),
+      nextAway + (nextReq.needsExtraTime ? nextEtAway : 0),
+      fixture,
+      goalEvents,
+    );
   };
   return (
     <section className="panel">
@@ -323,9 +341,11 @@ function Results({ data }: { data: Row }) {
               expected_updated_at: fixture?.result_at ?? null,
               home_goals: home,
               away_goals: away,
+              extra_time_home_goals: tieReq?.needsExtraTime ? etHome : null,
+              extra_time_away_goals: tieReq?.needsExtraTime ? etAway : null,
               winner,
               first_goal: firstGoal,
-              shootout_winner: home === away ? shootoutWinner || null : null,
+              shootout_winner: tieReq?.needsShootout ? shootoutWinner || null : null,
               reason,
             });
             setPreview(result.rows);
@@ -346,14 +366,29 @@ function Results({ data }: { data: Row }) {
               setPreview(null);
               setDone(false);
               const f = data.fixtures.find((f: Row) => f.id === e.target.value);
-              setHome(f?.result_home ?? 0);
-              setAway(f?.result_away ?? 0);
+              const nextHome = f?.result_home ?? 0;
+              const nextAway = f?.result_away ?? 0;
+              const nextEtHome = f?.result_et_home ?? 0;
+              const nextEtAway = f?.result_et_away ?? 0;
+              setHome(nextHome);
+              setAway(nextAway);
+              setEtHome(nextEtHome);
+              setEtAway(nextEtAway);
               setWinner(f?.result_winner ?? "");
               setFirstGoal(f?.result_first_goal ?? "");
               setShootoutWinner(f?.result_shootout_winner ?? "");
               const existing=(data.goalEvents ?? []).filter((event:Row)=>event.fixture_id===f?.id);
               setShootoutKicks((data.shootoutKicks ?? []).filter((kick:Row)=>kick.fixture_id===f?.id));
-              if(f) fitEvents(f.result_home??0,f.result_away??0,f,existing);
+              if (f) {
+                const ctx = resolveMatchStage(f, data.fixtures);
+                const req = evaluateTiebreakerRequirements(ctx, nextHome, nextAway, nextEtHome, nextEtAway);
+                fitEvents(
+                  nextHome + (req.needsExtraTime ? nextEtHome : 0),
+                  nextAway + (req.needsExtraTime ? nextEtAway : 0),
+                  f,
+                  existing,
+                );
+              }
               else setGoalEvents([]);
               setReason("");
             }}
@@ -370,6 +405,19 @@ function Results({ data }: { data: Row }) {
         </label>
         {fixture && (
           <>
+            {matchCtx?.stage === "sf_leg1" && (
+              <p className="message info">{t("sfLeg1DrawNote")}</p>
+            )}
+            {matchCtx?.stage === "sf_leg2" && !matchCtx.leg1Finalized && (
+              <p className="message error">{t("leg1_not_finalized")}</p>
+            )}
+            {matchCtx?.stage === "sf_leg2" && matchCtx.leg1Finalized && tieReq && (
+              <p className="message info">
+                <b>{t("sfLeg2AggNote")}</b>: {localized(fixture, "home", lang)}{" "}
+                <b>{tieReq.aggHomeTotal} – {tieReq.aggAwayTotal}</b>{" "}
+                {localized(fixture, "away", lang)} (Leg 1: {matchCtx.leg1HomeGoals}–{matchCtx.leg1AwayGoals})
+              </p>
+            )}
             <div className="form-grid">
               <label>
                 {t("winnerQuestion")}
@@ -399,13 +447,13 @@ function Results({ data }: { data: Row }) {
                   required
                   value={home}
                   onChange={(e) => {
-                    const value=Number(e.target.value);setHome(value);fitEvents(value,away,fixture,goalEvents);
+                    const value=Number(e.target.value);setHome(value);
                     setWinner(value > away ? "home" : away > value ? "away" : "draw");
                     if (value === 0 && away === 0) setFirstGoal("nobody");
                     else if (value > 0 && away === 0) setFirstGoal("home");
                     else if (away > 0 && value === 0) setFirstGoal("away");
                     else if (firstGoal === "nobody") setFirstGoal("");
-                    if(value!==away) { setShootoutWinner(""); setShootoutKicks([]); }
+                    syncTotals(value, away, etHome, etAway);
                     setPreview(null);
                   }}
                 />
@@ -420,18 +468,57 @@ function Results({ data }: { data: Row }) {
                   required
                   value={away}
                   onChange={(e) => {
-                    const value=Number(e.target.value);setAway(value);fitEvents(home,value,fixture,goalEvents);
+                    const value=Number(e.target.value);setAway(value);
                     setWinner(home > value ? "home" : value > home ? "away" : "draw");
                     if (home === 0 && value === 0) setFirstGoal("nobody");
                     else if (home > 0 && value === 0) setFirstGoal("home");
                     else if (value > 0 && home === 0) setFirstGoal("away");
                     else if (firstGoal === "nobody") setFirstGoal("");
-                    if(home!==value) { setShootoutWinner(""); setShootoutKicks([]); }
+                    syncTotals(home, value, etHome, etAway);
                     setPreview(null);
                   }}
                 />
               </label>
-              {home === away && <label>
+              {tieReq?.needsExtraTime && (
+                <>
+                  <label>
+                    {t("extraTimeHome")} · {localized(fixture, "home", lang)}
+                    <input
+                      type="number"
+                      min="0"
+                      max="20"
+                      step="1"
+                      required
+                      value={etHome}
+                      onChange={(e) => {
+                        const value = Number(e.target.value);
+                        setEtHome(value);
+                        syncTotals(home, away, value, etAway);
+                        setPreview(null);
+                      }}
+                    />
+                    <small>{t("extraTimeHelp")}</small>
+                  </label>
+                  <label>
+                    {t("extraTimeAway")} · {localized(fixture, "away", lang)}
+                    <input
+                      type="number"
+                      min="0"
+                      max="20"
+                      step="1"
+                      required
+                      value={etAway}
+                      onChange={(e) => {
+                        const value = Number(e.target.value);
+                        setEtAway(value);
+                        syncTotals(home, away, etHome, value);
+                        setPreview(null);
+                      }}
+                    />
+                  </label>
+                </>
+              )}
+              {tieReq?.needsShootout && <label>
                 {t("shootoutWinner")}
                 <select required value={shootoutWinner} onChange={(e)=>{setShootoutWinner(e.target.value);setPreview(null);}}>
                   <option value="">—</option>
@@ -442,7 +529,7 @@ function Results({ data }: { data: Row }) {
               </label>}
             </div>
             <div className="goal-events-editor">
-              <div className="section-heading"><h3>{t("goalEvents")}</h3><small>{home + away} {t("normalGoal")}</small></div>
+              <div className="section-heading"><h3>{t("goalEvents")}</h3><small>{home + away + (tieReq?.needsExtraTime ? etHome + etAway : 0)} {t("normalGoal")}</small></div>
               {goalEvents.map((event,index)=>{
                 const scoringTeam=event.team_id;
                 const scorerTeam=event.event_type==="own_goal"?(scoringTeam===fixture.home_id?fixture.away_id:fixture.home_id):scoringTeam;
@@ -458,7 +545,7 @@ function Results({ data }: { data: Row }) {
                 </fieldset>;
               })}
             </div>
-            {home === away && <div className="shootout-editor">
+            {tieReq?.needsShootout && <div className="shootout-editor">
               <div className="section-heading">
                 <div><h3>{t("shootoutKicks")}</h3><small>{t("shootoutKicksHelp")}</small></div>
                 <button type="button" className="button secondary small" onClick={() => {
@@ -512,7 +599,8 @@ function Results({ data }: { data: Row }) {
           <p>
             <b>{t("winnerQuestion")}</b>: {winner === "home" ? localized(fixture, "home", lang) : winner === "away" ? localized(fixture, "away", lang) : t("draw")} ·{" "}
             <b>{t("firstGoalQuestion")}</b>: {firstGoal === "home" ? localized(fixture, "home", lang) : firstGoal === "away" ? localized(fixture, "away", lang) : t("nobody")}
-            {home === away && <> · <b>{t("shootoutWinner")}</b>: {shootoutWinner === "home" ? localized(fixture,"home",lang) : localized(fixture,"away",lang)}</>}
+            {tieReq?.needsExtraTime && <> · <b>{t("afterExtraTime")}</b>: {home + etHome} – {away + etAway}</>}
+            {tieReq?.needsShootout && <> · <b>{t("shootoutWinner")}</b>: {shootoutWinner === "home" ? localized(fixture,"home",lang) : localized(fixture,"away",lang)}</>}
           </p>
           <p>{t("resultHelp")}</p>
           <div className="table-wrap">
@@ -548,12 +636,14 @@ function Results({ data }: { data: Row }) {
                   expected_updated_at: fixture?.result_at ?? null,
                   home_goals: home,
                   away_goals: away,
+                  extra_time_home_goals: tieReq?.needsExtraTime ? etHome : null,
+                  extra_time_away_goals: tieReq?.needsExtraTime ? etAway : null,
                   winner,
                   first_goal: firstGoal,
-                  shootout_winner: home === away ? shootoutWinner || null : null,
+                  shootout_winner: tieReq?.needsShootout ? shootoutWinner || null : null,
                   reason,
                   goal_events: goalEvents,
-                  shootout_kicks: shootoutKicks,
+                  shootout_kicks: tieReq?.needsShootout ? shootoutKicks : [],
                 });
                 setPreview(null);
                 setDone(true);
