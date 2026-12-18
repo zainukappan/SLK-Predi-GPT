@@ -26,6 +26,12 @@ export default async function Layout({
     (await cookies()).get("sbk_language")?.value === "ml" ? "ml" : "en";
   return (
     <html lang={language}>
+      <head>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Noto+Serif+Malayalam:wght@400;600;700&display=swap"
+        />
+      </head>
       <body>
         <LanguageProvider initial={language}>{children}</LanguageProvider>
       </body>

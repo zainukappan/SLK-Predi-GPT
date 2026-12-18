@@ -47,10 +47,25 @@ export const schemas = {
     content_en: text.optional().nullable(),
     content_ml: text.optional().nullable(),
     image_url: text.optional().nullable(),
+    image_caption_en: text.max(300).optional().nullable(),
+    image_caption_ml: text.max(300).optional().nullable(),
+    author_credit: text.max(120).optional().nullable(),
+    is_breaking: bool.default(false),
+    is_featured: bool.default(false),
     published: bool.default(false),
     published_at: z.union([z.string(), z.date()]).transform(d => d ? new Date(d).toISOString() : null).optional().nullable(),
   }),
   deleteNews: z.object({ id: uuid }),
+  newsSection: z.object({
+    id: uuid.optional(),
+    slug: z.string().trim().min(2).max(50).regex(/^[a-z0-9-]+$/),
+    name_en: name,
+    name_ml: name,
+    accent_color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/).default("#0f3d99"),
+    sort_order: z.number().int().min(0).max(999).default(10),
+    active: bool.default(true),
+  }),
+  deleteNewsSection: z.object({ id: uuid }),
   teams: z.object({
     id: uuid.optional(),
     name_en: name,
@@ -163,6 +178,7 @@ export async function loadPublicSportsData() {
     events: (await db.query("SELECT * FROM sbk.public_match_events()")).rows,
     shootoutKicks: (await db.query("SELECT * FROM sbk.public_shootout_kicks()")).rows,
       news: (await db.query("SELECT * FROM sbk.public_news_feed()")).rows,
+      newsSections: (await db.query("SELECT * FROM sbk.public_news_sections()")).rows,
       generatedAt: new Date().toISOString(),
   }));
 }
@@ -236,6 +252,9 @@ export async function loadData(
         if (params.tab === "news") {
           data.newsList = (
             await db.query("SELECT * FROM sbk.news ORDER BY created_at DESC")
+          ).rows;
+          data.newsSections = (
+            await db.query("SELECT * FROM sbk.news_sections ORDER BY sort_order ASC, name_en ASC")
           ).rows;
         }
       }
@@ -680,7 +699,11 @@ export async function mutate(
       const res = await db.query("SELECT sbk.sync_knockout_fixtures() as result");
       return res.rows[0]?.result;
     }
-    const table = kind === "rules" ? "rules_revisions" : kind,
+    if (kind === "deleteNewsSection") {
+      await db.query("DELETE FROM sbk.news_sections WHERE id=$1", [value.id]);
+      return { deleted: true };
+    }
+    const table = kind === "rules" ? "rules_revisions" : kind === "newsSection" ? "news_sections" : kind,
       recordId = value.id;
     delete value.id;
     const columns = Object.keys(value),
@@ -718,11 +741,15 @@ export async function previewResult(id: string, input: unknown) {
 
 export async function getNewsArticle(slug: string) {
   return transaction(null, async (db) => {
-    return (
+    const row = (
       await db.query(
-        "SELECT n.id, n.slug, n.title_en, n.title_ml, n.content_en, n.content_ml, n.image_url, n.published_at, p.display_name as author_name, n.category, n.tags FROM sbk.news n LEFT JOIN sbk.profiles p ON p.id = n.author_id WHERE n.slug = $1 AND n.published = true",
+        "SELECT n.id, n.slug, n.title_en, n.title_ml, n.excerpt_en, n.excerpt_ml, n.content_en, n.content_ml, n.image_url, n.image_caption_en, n.image_caption_ml, n.published_at, p.display_name as author_name, n.author_credit, n.category, n.tags, n.is_breaking, n.is_featured, n.views_count FROM sbk.news n LEFT JOIN sbk.profiles p ON p.id = n.author_id WHERE n.slug = $1 AND n.published = true",
         [slug]
       )
     ).rows[0];
+    if (row) {
+      await db.query("SELECT sbk.increment_news_view($1)", [row.id]);
+    }
+    return row;
   });
 }
