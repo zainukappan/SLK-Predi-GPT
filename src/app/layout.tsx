@@ -8,6 +8,9 @@ import "@fontsource/barlow-condensed/600.css";
 import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/noto-sans-malayalam/400.css";
 import "@fontsource/noto-sans-malayalam/600.css";
+import "@fontsource/noto-serif-malayalam/400.css";
+import "@fontsource/noto-serif-malayalam/600.css";
+import "@fontsource/noto-serif-malayalam/700.css";
 import "./globals.css";
 import { LanguageProvider } from "@/components/provider";
 export const metadata: Metadata = {
@@ -26,12 +29,6 @@ export default async function Layout({
     (await cookies()).get("sbk_language")?.value === "ml" ? "ml" : "en";
   return (
     <html lang={language}>
-      <head>
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Noto+Serif+Malayalam:wght@400;600;700&display=swap"
-        />
-      </head>
       <body>
         <LanguageProvider initial={language}>{children}</LanguageProvider>
       </body>

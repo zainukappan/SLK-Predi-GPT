@@ -62,10 +62,7 @@ export default async function NewsArticlePage({
   const title = lang === "ml" ? article.title_ml || article.title_en : article.title_en;
   const content = lang === "ml" ? article.content_ml || article.content_en : article.content_en;
   const caption = lang === "ml" ? article.image_caption_ml || article.image_caption_en : article.image_caption_en;
-  const serifFont =
-    lang === "ml"
-      ? 'var(--font-noto-serif-ml), "Noto Serif Malayalam", Georgia, serif'
-      : 'Georgia, "Times New Roman", serif';
+  const serifFont = '"Noto Serif Malayalam", Georgia, "Times New Roman", serif';
 
   return (
     <div className="slk-public-layout slk-public" style={{ background: "#ffffff", color: "#111827", minHeight: "100vh" }}>

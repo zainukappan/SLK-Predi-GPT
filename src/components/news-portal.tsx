@@ -50,10 +50,7 @@ export function NewsPortal({
   const wire = filtered.slice(3, 8);
   const rest = filtered.slice(8);
 
-  const serifFont =
-    lang === "ml"
-      ? 'var(--font-noto-serif-ml), "Noto Serif Malayalam", Georgia, serif'
-      : 'Georgia, "Times New Roman", serif';
+  const serifFont = '"Noto Serif Malayalam", Georgia, "Times New Roman", serif';
 
   const getSectionLabel = (slug: string) => {
     const sec = sectionMap[slug];
@@ -76,78 +73,56 @@ export function NewsPortal({
         })
       : "";
 
+  const todayStr = new Date().toLocaleDateString(
+    lang === "ml" ? "ml-IN" : "en-IN",
+    { weekday: "long", day: "numeric", month: "long", year: "numeric" },
+  );
+
   return (
-    <div style={{ background: "#ffffff", color: "#111827", minHeight: "75vh" }}>
-      {/* Clean Text Section Navigation (No emojis, no pill buttons) */}
-      <nav
-        aria-label="Sports news sections"
-        style={{
-          borderBottom: "2px solid #111827",
-          background: "#ffffff",
-          position: "sticky",
-          top: 0,
-          zIndex: 20,
-        }}
-      >
-        <div
-          style={{
-            maxWidth: "1240px",
-            margin: "0 auto",
-            padding: "0 20px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "16px",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "24px",
-              overflowX: "auto",
-            }}
-          >
+    <div className="newsroom-root">
+      {/* Editorial Masthead */}
+      <div className="newsroom-masthead">
+        <div className="newsroom-masthead-inner">
+          <div className="newsroom-brand">
+            <h1 style={{ fontFamily: serifFont }}>
+              {lang === "ml" ? "SBK കായിക വാർത്തകൾ" : "SBK SPORTS"}
+            </h1>
+            <span>
+              {lang === "ml" ? "വാർത്തകളും വിശകലനങ്ങളും" : "News & Analysis"}
+            </span>
+          </div>
+          <div className="newsroom-date">{todayStr}</div>
+        </div>
+      </div>
+
+      {/* Clean Text Section Navigation (No emojis, no scrollbar) */}
+      <nav aria-label="Sports news sections" className="newsroom-nav">
+        <div className="newsroom-nav-inner">
+          <div className="newsroom-tabs">
             <button
               type="button"
               onClick={() => setActiveSlug("all")}
+              className={`newsroom-tab ${activeSlug === "all" ? "active" : ""}`}
               style={{
-                background: "none",
-                border: "none",
-                borderBottom:
-                  activeSlug === "all"
-                    ? "3px solid #0f3d99"
-                    : "3px solid transparent",
-                padding: "13px 2px 11px",
-                fontSize: "14px",
-                fontWeight: 700,
-                color: activeSlug === "all" ? "#111827" : "#6b7280",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                marginBottom: "-2px",
+                borderBottomColor:
+                  activeSlug === "all" ? "#0f3d99" : "transparent",
+                fontFamily: lang === "ml" ? serifFont : undefined,
               }}
             >
-              {lang === "ml" ? "എല്ലാ കായിക ഇനങ്ങളും" : "All Sports"}
+              {lang === "ml" ? "എല്ലാം" : "All Sports"}
             </button>
             {sections.map((sec) => (
               <button
                 key={sec.id}
                 type="button"
                 onClick={() => setActiveSlug(sec.slug)}
+                className={`newsroom-tab ${activeSlug === sec.slug ? "active" : ""}`}
                 style={{
-                  background: "none",
-                  border: "none",
-                  borderBottom:
+                  borderBottomColor:
                     activeSlug === sec.slug
-                      ? `3px solid ${sec.accent_color || "#0f3d99"}`
-                      : "3px solid transparent",
-                  padding: "13px 2px 11px",
-                  fontSize: "14px",
-                  fontWeight: 700,
-                  color: activeSlug === sec.slug ? "#111827" : "#6b7280",
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  marginBottom: "-2px",
+                      ? sec.accent_color || "#0f3d99"
+                      : "transparent",
+                  fontFamily: lang === "ml" ? serifFont : undefined,
                 }}
               >
                 {lang === "ml" ? sec.name_ml : sec.name_en}
@@ -160,33 +135,27 @@ export function NewsPortal({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={lang === "ml" ? "വാർത്തകൾ തിരയുക..." : "Search news..."}
-            style={{
-              border: "1px solid #d1d5db",
-              borderRadius: "4px",
-              padding: "6px 10px",
-              fontSize: "13px",
-              width: "190px",
-              flexShrink: 0,
-            }}
+            className="newsroom-search"
           />
         </div>
       </nav>
 
       {/* Breaking News Strip */}
       {breaking && (
-        <div style={{ maxWidth: "1240px", margin: "14px auto 0", padding: "0 20px" }}>
+        <div style={{ maxWidth: "1240px", margin: "16px auto 0", padding: "0 24px" }}>
           <Link
             href={`/news/${breaking.slug}`}
             style={{
               display: "flex",
               alignItems: "center",
               gap: "12px",
-              padding: "9px 14px",
+              padding: "10px 14px",
               background: "#fef2f2",
               borderLeft: "3px solid #c81e1e",
               textDecoration: "none",
               color: "#111827",
               fontSize: "13px",
+              borderRadius: "4px",
             }}
           >
             <span
@@ -209,9 +178,9 @@ export function NewsPortal({
       )}
 
       {/* Main Editorial Grid */}
-      <main style={{ maxWidth: "1240px", margin: "22px auto 60px", padding: "0 20px" }}>
+      <main className="newsroom-main">
         {!filtered.length ? (
-          <p style={{ padding: "48px 0", textAlign: "center", color: "#6b7280" }}>
+          <p style={{ padding: "56px 0", textAlign: "center", color: "#64748b" }}>
             {lang === "ml"
               ? "ഈ വിഭാഗത്തിൽ വാർത്തകൾ ഒന്നും ലഭ്യമല്ല."
               : "No articles found in this section."}
@@ -220,79 +189,61 @@ export function NewsPortal({
           <>
             <section
               className="newsroom-lead-grid"
-              style={{
-                display: "grid",
-                gridTemplateColumns:
-                  secondary.length > 0 || wire.length > 0
-                    ? "minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 0.85fr)"
-                    : "1fr",
-                gap: "24px",
-                paddingBottom: "28px",
-                borderBottom: "1px solid #e5e7eb",
-              }}
+              style={
+                secondary.length === 0 && wire.length === 0
+                  ? { gridTemplateColumns: "1fr" }
+                  : undefined
+              }
             >
               {/* Main Lead Story */}
               {lead && (
                 <article>
                   <Link
                     href={`/news/${lead.slug}`}
+                    className="newsroom-card-link"
                     style={{ textDecoration: "none", color: "inherit", display: "block" }}
                   >
                     {lead.image_url && (
                       <div
-                        style={{
-                          width: "100%",
-                          aspectRatio: "16 / 9",
-                          borderRadius: "4px",
-                          overflow: "hidden",
-                          background: "#f3f4f6",
-                          marginBottom: "14px",
-                        }}
+                        className="newsroom-photo"
+                        style={{ aspectRatio: "16 / 9", marginBottom: "16px" }}
                       >
-                        <img
-                          src={lead.image_url}
-                          alt={titleOf(lead)}
-                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                        />
+                        <img src={lead.image_url} alt={titleOf(lead)} />
                       </div>
                     )}
                     <div
-                      style={{
-                        fontSize: "11px",
-                        fontWeight: 800,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.08em",
-                        color: sectionMap[lead.category]?.accent_color || "#0f3d99",
-                        marginBottom: "6px",
-                      }}
+                      className="newsroom-kicker"
+                      style={{ color: sectionMap[lead.category]?.accent_color || "#0f3d99" }}
                     >
-                      {getSectionLabel(lead.category)}
+                      <span>{getSectionLabel(lead.category)}</span>
                     </div>
-                    <h1
+                    <h2
+                      className="newsroom-serif"
                       style={{
                         fontFamily: serifFont,
-                        fontSize: "clamp(24px, 2.8vw, 32px)",
+                        fontSize: "clamp(24px, 2.6vw, 32px)",
                         fontWeight: 700,
-                        lineHeight: 1.24,
-                        color: "#111827",
-                        marginBottom: "10px",
+                        lineHeight: 1.28,
+                        color: "#0f172a",
+                        margin: "0 0 10px",
                       }}
                     >
                       {titleOf(lead)}
-                    </h1>
+                    </h2>
                     {excerptOf(lead) && (
                       <p
                         style={{
+                          fontFamily: lang === "ml" ? serifFont : undefined,
                           fontSize: "15px",
-                          color: "#374151",
-                          lineHeight: 1.6,
-                          marginBottom: "12px",
+                          color: "#334155",
+                          lineHeight: 1.65,
+                          margin: "0 0 12px",
                         }}
                       >
                         {excerptOf(lead)}
                       </p>
                     )}
-                    <div style={{ fontSize: "12px", color: "#6b7280", fontWeight: 500 }}>
+                    <div style={{ fontSize: "12px", color: "#64748b", fontWeight: 600 }}>
                       {lead.author_credit || lead.author_name || "SBK Sports Desk"} ·{" "}
                       {formatDate(lead.published_at)}
                     </div>
@@ -302,72 +253,49 @@ export function NewsPortal({
 
               {/* Secondary Stacked Stories */}
               {secondary.length > 0 && (
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "20px",
-                    borderLeft: "1px solid #e5e7eb",
-                    borderRight: wire.length > 0 ? "1px solid #e5e7eb" : "none",
-                    padding: "0 20px",
-                  }}
-                >
+                <div className="newsroom-mid-col">
                   {secondary.map((item, idx) => (
                     <article
                       key={item.id}
                       style={{
-                        paddingBottom: idx < secondary.length - 1 ? "18px" : 0,
+                        paddingBottom: idx < secondary.length - 1 ? "20px" : 0,
                         borderBottom:
-                          idx < secondary.length - 1 ? "1px solid #e5e7eb" : "none",
+                          idx < secondary.length - 1 ? "1px solid #e2e8f0" : "none",
                       }}
                     >
                       <Link
                         href={`/news/${item.slug}`}
+                        className="newsroom-card-link"
                         style={{ textDecoration: "none", color: "inherit", display: "block" }}
                       >
                         {item.image_url && (
                           <div
-                            style={{
-                              width: "100%",
-                              aspectRatio: "16 / 10",
-                              borderRadius: "4px",
-                              overflow: "hidden",
-                              background: "#f3f4f6",
-                              marginBottom: "10px",
-                            }}
+                            className="newsroom-photo"
+                            style={{ aspectRatio: "16 / 9", marginBottom: "10px" }}
                           >
-                            <img
-                              src={item.image_url}
-                              alt={titleOf(item)}
-                              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                            />
+                            <img src={item.image_url} alt={titleOf(item)} />
                           </div>
                         )}
                         <div
-                          style={{
-                            fontSize: "11px",
-                            fontWeight: 800,
-                            textTransform: "uppercase",
-                            letterSpacing: "0.08em",
-                            color: sectionMap[item.category]?.accent_color || "#0f3d99",
-                            marginBottom: "4px",
-                          }}
+                          className="newsroom-kicker"
+                          style={{ color: sectionMap[item.category]?.accent_color || "#0f3d99" }}
                         >
                           {getSectionLabel(item.category)}
                         </div>
-                        <h2
+                        <h3
+                          className="newsroom-serif"
                           style={{
                             fontFamily: serifFont,
                             fontSize: "18px",
                             fontWeight: 700,
-                            lineHeight: 1.3,
-                            color: "#111827",
-                            marginBottom: "6px",
+                            lineHeight: 1.35,
+                            color: "#0f172a",
+                            margin: "0 0 6px",
                           }}
                         >
                           {titleOf(item)}
-                        </h2>
-                        <div style={{ fontSize: "12px", color: "#6b7280" }}>
+                        </h3>
+                        <div style={{ fontSize: "12px", color: "#64748b", fontWeight: 500 }}>
                           {formatDate(item.published_at)}
                         </div>
                       </Link>
@@ -378,26 +306,16 @@ export function NewsPortal({
 
               {/* Latest Wire */}
               {wire.length > 0 && (
-                <aside>
-                  <h3
-                    style={{
-                      fontSize: "13px",
-                      fontWeight: 800,
-                      textTransform: "uppercase",
-                      letterSpacing: "0.08em",
-                      borderBottom: "2px solid #111827",
-                      paddingBottom: "8px",
-                      marginBottom: "12px",
-                    }}
-                  >
+                <aside className="newsroom-wire">
+                  <h3 style={{ fontFamily: lang === "ml" ? serifFont : undefined }}>
                     {lang === "ml" ? "ഏറ്റവും പുതിയവ" : "Latest Updates"}
                   </h3>
                   {wire.map((item, idx) => (
                     <div
                       key={item.id}
                       style={{
-                        padding: "10px 0",
-                        borderBottom: idx < wire.length - 1 ? "1px solid #e5e7eb" : "none",
+                        padding: "11px 0",
+                        borderBottom: idx < wire.length - 1 ? "1px solid #e2e8f0" : "none",
                       }}
                     >
                       <Link
@@ -409,18 +327,19 @@ export function NewsPortal({
                             fontSize: "11px",
                             fontWeight: 700,
                             color: sectionMap[item.category]?.accent_color || "#0f3d99",
-                            marginBottom: "3px",
+                            marginBottom: "4px",
                           }}
                         >
                           {getSectionLabel(item.category)} · {formatDate(item.published_at)}
                         </div>
                         <div
+                          className="newsroom-serif"
                           style={{
                             fontFamily: serifFont,
-                            fontSize: "14px",
+                            fontSize: "14.5px",
                             fontWeight: 600,
-                            color: "#111827",
-                            lineHeight: 1.38,
+                            color: "#0f172a",
+                            lineHeight: 1.45,
                           }}
                         >
                           {titleOf(item)}
@@ -432,78 +351,60 @@ export function NewsPortal({
               )}
             </section>
 
-            {/* Remaining Stories 4-Column Grid */}
+            {/* Remaining Stories Grid */}
             {rest.length > 0 && (
-              <section style={{ marginTop: "28px" }}>
+              <section style={{ marginTop: "32px" }}>
                 <div
                   style={{
-                    fontSize: "15px",
+                    fontSize: "14px",
                     fontWeight: 800,
                     textTransform: "uppercase",
-                    letterSpacing: "0.06em",
-                    borderBottom: "1px solid #111827",
+                    letterSpacing: "0.08em",
+                    borderBottom: "2px solid #0a1839",
                     paddingBottom: "8px",
-                    marginBottom: "18px",
+                    marginBottom: "20px",
+                    color: "#0a1839",
+                    fontFamily: lang === "ml" ? serifFont : undefined,
                   }}
                 >
                   {lang === "ml" ? "കൂടുതൽ വാർത്തകൾ" : "More Stories"}
                 </div>
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-                    gap: "20px",
-                  }}
-                >
+                <div className="newsroom-more-grid">
                   {rest.map((item) => (
-                    <article key={item.id}>
+                    <article key={item.id} className="newsroom-more-card">
                       <Link
                         href={`/news/${item.slug}`}
+                        className="newsroom-card-link"
                         style={{ textDecoration: "none", color: "inherit", display: "block" }}
                       >
                         {item.image_url && (
                           <div
-                            style={{
-                              width: "100%",
-                              aspectRatio: "16 / 10",
-                              borderRadius: "4px",
-                              overflow: "hidden",
-                              background: "#f3f4f6",
-                              marginBottom: "10px",
-                            }}
+                            className="newsroom-photo"
+                            style={{ aspectRatio: "16 / 9", marginBottom: "12px" }}
                           >
-                            <img
-                              src={item.image_url}
-                              alt={titleOf(item)}
-                              style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                            />
+                            <img src={item.image_url} alt={titleOf(item)} />
                           </div>
                         )}
                         <div
-                          style={{
-                            fontSize: "11px",
-                            fontWeight: 800,
-                            textTransform: "uppercase",
-                            letterSpacing: "0.08em",
-                            color: sectionMap[item.category]?.accent_color || "#0f3d99",
-                            marginBottom: "4px",
-                          }}
+                          className="newsroom-kicker"
+                          style={{ color: sectionMap[item.category]?.accent_color || "#0f3d99" }}
                         >
                           {getSectionLabel(item.category)}
                         </div>
                         <h4
+                          className="newsroom-serif"
                           style={{
                             fontFamily: serifFont,
-                            fontSize: "16px",
+                            fontSize: "17px",
                             fontWeight: 700,
-                            lineHeight: 1.32,
-                            color: "#111827",
-                            marginBottom: "6px",
+                            lineHeight: 1.38,
+                            color: "#0f172a",
+                            margin: "0 0 8px",
                           }}
                         >
                           {titleOf(item)}
                         </h4>
-                        <div style={{ fontSize: "12px", color: "#6b7280" }}>
+                        <div style={{ fontSize: "12px", color: "#64748b", fontWeight: 500 }}>
                           {formatDate(item.published_at)}
                         </div>
                       </Link>
